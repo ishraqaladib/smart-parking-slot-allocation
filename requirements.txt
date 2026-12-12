@@ -5,5 +5,3 @@ pandas>=2.0
 matplotlib>=3.8
 scikit-learn>=1.4
 streamlit>=1.30
-pytest>=7.0
-jupyter
