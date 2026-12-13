@@ -33,7 +33,7 @@ pip install -r requirements.txt
 
 | What | Command |
 |---|---|
-| Interactive dashboard | `streamlit run app/streamlit_app.py` |
+| Interactive dashboard (the "Park a car" tab animates one car parking, step by step) | `streamlit run app/streamlit_app.py` |
 | All experiments, 10 seeds (about 3 minutes) | `python experiments/run_experiments.py` |
 | Quick experiment check, 3 seeds | `python experiments/run_experiments.py --quick` |
 | Tests | `python -m pytest -q tests` |
@@ -55,9 +55,10 @@ smart_parking/
   cost.py         cost(v,s) and the batch problem, with fast move/swap cost updates
   allocators.py   random and nearest baselines; greedy, hill climbing, SA, GA
   simulator.py    Poisson arrivals with peaks, departures, metrics, batch scenarios
+  single_car.py   one car step by step: rules, scores, chosen slot, A* route, walk
   demand.py       hourly demand curve (built in, or from the Parking Birmingham CSV)
   predictor.py    stretch goal: free slots one hour ahead (decision tree)
-  visualize.py    Matplotlib lot plot and the animated HTML replay
+  visualize.py    Matplotlib lot plot, the animated day replay and the one-car animation
 app/streamlit_app.py           dashboard
 experiments/run_experiments.py experiments 1-6
 notebooks/walkthrough.ipynb    step-by-step walkthrough
