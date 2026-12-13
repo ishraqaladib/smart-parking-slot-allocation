@@ -170,3 +170,44 @@ def test_day_simulation(name, window):
     if name != "random":
         assert m["violations"] == 0
     assert max(o for _, o in res.occupancy) <= len(lot.slots)
+
+
+# ------------------------------------------------------------- one car, step by step
+def test_single_car_picks_cheapest_legal_slot(lot):
+    from smart_parking.search import RouteCache
+    from smart_parking.single_car import plan_single_car
+    from smart_parking.visualize import park_car_html
+
+    routes = RouteCache(lot)
+    snap = make_batch_scenario(lot, 0.6, 0, 1, routes=routes)
+    for vtype in ("car", "suv", "ev", "motorbike"):
+        for dest in ("lift", "exit"):
+            v = Vehicle(vtype, gate="B", destination=dest)
+            story = plan_single_car(lot, routes, snap.model, v, snap.free, snap.lane_load)
+            legal = legal_domain(v, lot, snap.free)
+            assert {c["idx"] for c in story["candidates"]} == legal
+            assert set(story["illegal"]) == snap.free - legal
+            assert set(story["occupied"]).isdisjoint(snap.free)
+            best = story["candidates"][0]
+            assert story["chosen"] == best["idx"]
+            assert best["cost"] == min(c["cost"] for c in story["candidates"])
+            assert not rule_violations(v, lot.slots[best["idx"]])
+            route = [tuple(p) for p in story["route"]]
+            assert route[0] == lot.gates["B"] and route[-1] == lot.slots[best["idx"]].pos
+            walk = [tuple(p) for p in story["walk"]]
+            assert len(walk) - 1 <= best["walk"]  # lift hops cost more than one step
+            assert lot.cell(walk[-1]) == ("E" if dest == "exit" else "L")
+            assert '"chosen": %d' % best["idx"] in park_car_html(lot, story)
+
+
+def test_single_car_booking_and_full_lot(lot):
+    from smart_parking.search import RouteCache
+    from smart_parking.single_car import plan_single_car
+
+    routes = RouteCache(lot)
+    snap = make_batch_scenario(lot, 0.0, 0, 1, routes=routes)
+    booked = next(s for s in lot.slots if s.stype == "reserved")
+    story = plan_single_car(lot, routes, snap.model, Vehicle("car", reservation=booked.sid), snap.free)
+    assert story["chosen"] == booked.idx and len(story["candidates"]) == 1
+    full = plan_single_car(lot, routes, snap.model, Vehicle("suv"), set())
+    assert full["chosen"] is None and full["route"] == [] and not full["candidates"]
