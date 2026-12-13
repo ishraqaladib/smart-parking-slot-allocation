@@ -25,7 +25,9 @@ from smart_parking.csp import rule_violations  # noqa: E402
 from smart_parking.lot import generate_lot  # noqa: E402
 from smart_parking.search import ALGORITHMS, RouteCache  # noqa: E402
 from smart_parking.simulator import Simulator, make_batch_scenario, run_batch  # noqa: E402
-from smart_parking.visualize import export_replay_html, plot_lot  # noqa: E402
+from smart_parking.single_car import REASONS, plan_single_car  # noqa: E402
+from smart_parking.vehicles import Vehicle  # noqa: E402
+from smart_parking.visualize import export_replay_html, park_car_html, plot_lot  # noqa: E402
 
 st.set_page_config(page_title="Smart Parking Slot Allocation", layout="wide")
 
@@ -67,8 +69,47 @@ c3.metric("EV / disabled / reserved", f'{summary["by_type"].get("ev", 0)} / {sum
           f'/ {summary["by_type"].get("reserved", 0)}')
 c4.metric("Grid per floor", f'{summary["size"][0]} × {summary["size"][1]}')
 
-tab_batch, tab_day, tab_route, tab_results = st.tabs(
-    ["Allocate a batch", "Simulate a day", "Routing (A* vs BFS vs UCS)", "Experiment results"])
+tab_park, tab_batch, tab_day, tab_route, tab_results = st.tabs(
+    ["Park a car", "Allocate a batch", "Simulate a day", "Routing (A* vs BFS vs UCS)", "Experiment results"])
+
+# ------------------------------------------------------------ one-car tab
+with tab_park:
+    st.caption("Watch one car try to park: the gate checks the rules, scores every legal slot, "
+               "plans the A* route, and the car drives in.")
+    left, right = st.columns([1, 4])
+    with left:
+        vtype = st.selectbox("Vehicle", ["car", "suv", "ev", "motorbike"], key="pc_vtype",
+                             format_func={"car": "Car", "suv": "SUV", "ev": "Electric car (EV)",
+                                          "motorbike": "Motorbike"}.get)
+        pc_gate = st.radio("Arrives at gate", sorted(lot.gates), horizontal=True, key="pc_gate")
+        pc_dest = st.radio("Driver is going to", ["lift", "exit"], horizontal=True, key="pc_dest")
+        permit = st.checkbox("Has a disabled-access permit", key="pc_permit", disabled=vtype == "motorbike")
+        pc_occ = st.slider("How full is the car park", 0.0, 0.95, 0.6, 0.05, key="pc_occ")
+        pc_seed = st.number_input("Which cars are already parked (seed)", 0, 999, 1, key="pc_seed")
+        snap = make_batch_scenario(lot, pc_occ, 0, int(pc_seed), routes=routes, weights=weights)
+        free_reserved = sorted(lot.slots[i].sid for i in snap.free if lot.slots[i].stype == "reserved")
+        booking = st.selectbox("Booked slot", ["none"] + free_reserved, key="pc_booking",
+                               disabled=vtype == "motorbike" or not free_reserved,
+                               help="Only free reserved slots can be booked.")
+    car = Vehicle(vtype, gate=pc_gate, destination=pc_dest, disabled_permit=permit and vtype != "motorbike",
+                  reservation=None if booking == "none" or vtype == "motorbike" else booking)
+    story = plan_single_car(lot, routes, snap.model, car, snap.free, snap.lane_load)
+    with right:
+        components.html(park_car_html(lot, story), height=760, scrolling=True)
+    if story["candidates"]:
+        st.subheader("Every legal slot, cheapest first")
+        st.dataframe(pd.DataFrame([{"slot": c["sid"], "slot type": c["type"], "drive": c["drive"],
+                                    "walk": c["walk"], "lane traffic": c["lane"],
+                                    "slot waste": c["type_penalty"], "cost": round(c["cost"], 2),
+                                    "chosen": "yes" if k == 0 else ""}
+                                   for k, c in enumerate(story["candidates"])]),
+                     hide_index=True, use_container_width=True)
+    if story["illegal"]:
+        with st.expander(f'Why {len(story["illegal"])} free slots were not allowed'):
+            st.dataframe(pd.DataFrame([{"slot": lot.slots[i].sid, "slot type": lot.slots[i].stype,
+                                        "reason": ", ".join(REASONS[r] for r in rs)}
+                                       for i, rs in story["illegal"].items()]),
+                         hide_index=True, use_container_width=True)
 
 # ------------------------------------------------------------- batch tab
 with tab_batch:
