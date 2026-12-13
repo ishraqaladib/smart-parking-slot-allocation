@@ -91,25 +91,38 @@ with tab_park:
         booking = st.selectbox("Booked slot", ["none"] + free_reserved, key="pc_booking",
                                disabled=vtype == "motorbike" or not free_reserved,
                                help="Only free reserved slots can be booked.")
-    car = Vehicle(vtype, gate=pc_gate, destination=pc_dest, disabled_permit=permit and vtype != "motorbike",
-                  reservation=None if booking == "none" or vtype == "motorbike" else booking)
-    story = plan_single_car(lot, routes, snap.model, car, snap.free, snap.lane_load)
-    with right:
-        components.html(park_car_html(lot, story), height=760, scrolling=True)
-    if story["candidates"]:
-        st.subheader("Every legal slot, cheapest first")
-        st.dataframe(pd.DataFrame([{"slot": c["sid"], "slot type": c["type"], "drive": c["drive"],
-                                    "walk": c["walk"], "lane traffic": c["lane"],
-                                    "slot waste": c["type_penalty"], "cost": round(c["cost"], 2),
-                                    "chosen": "yes" if k == 0 else ""}
-                                   for k, c in enumerate(story["candidates"])]),
-                     hide_index=True, use_container_width=True)
-    if story["illegal"]:
-        with st.expander(f'Why {len(story["illegal"])} free slots were not allowed'):
-            st.dataframe(pd.DataFrame([{"slot": lot.slots[i].sid, "slot type": lot.slots[i].stype,
-                                        "reason": ", ".join(REASONS[r] for r in rs)}
-                                       for i, rs in story["illegal"].items()]),
+        run_park = st.button("▶ Find Parking", type="primary", key="pc_run", use_container_width=True)
+    settings = (layout, int(seed), weights.as_tuple(), vtype, pc_gate, pc_dest, permit, pc_occ, int(pc_seed), booking)
+    if run_park:
+        car = Vehicle(vtype, gate=pc_gate, destination=pc_dest, disabled_permit=permit and vtype != "motorbike",
+                      reservation=None if booking == "none" or vtype == "motorbike" else booking)
+        st.session_state["park"] = (settings, plan_single_car(lot, routes, snap.model, car, snap.free, snap.lane_load))
+    last = st.session_state.get("park")
+    if last is None:
+        with right:
+            st.info("Choose the vehicle and the car park on the left, then press **▶ Find Parking** "
+                    "to watch the car find its slot.")
+    elif last[0] != settings:
+        with right:
+            st.info("The settings have changed. Press **▶ Find Parking** to watch this car park.")
+    else:
+        story = last[1]
+        with right:
+            components.html(park_car_html(lot, story), height=760, scrolling=True)
+        if story["candidates"]:
+            st.subheader("Every legal slot, cheapest first")
+            st.dataframe(pd.DataFrame([{"slot": c["sid"], "slot type": c["type"], "drive": c["drive"],
+                                        "walk": c["walk"], "lane traffic": c["lane"],
+                                        "slot waste": c["type_penalty"], "cost": round(c["cost"], 2),
+                                        "chosen": "yes" if k == 0 else ""}
+                                       for k, c in enumerate(story["candidates"])]),
                          hide_index=True, use_container_width=True)
+        if story["illegal"]:
+            with st.expander(f'Why {len(story["illegal"])} free slots were not allowed'):
+                st.dataframe(pd.DataFrame([{"slot": lot.slots[i].sid, "slot type": lot.slots[i].stype,
+                                            "reason": ", ".join(REASONS[r] for r in rs)}
+                                           for i, rs in story["illegal"].items()]),
+                             hide_index=True, use_container_width=True)
 
 # ------------------------------------------------------------- batch tab
 with tab_batch:
