@@ -11,63 +11,98 @@ import json
 from .lot import EXIT, GATE, LANE, LIFT, RAMP, SLOT, WALL
 
 SLOT_COLORS = {
-    "regular": "#9aa5b1", "compact": "#c3a6e0", "large": "#f2b36b",
-    "ev": "#5cc98a", "disabled": "#5aa9e6", "reserved": "#e6c84f",
+    "regular": "#D5DEE9", "compact": "#E4D7F5", "large": "#F8D9B5",
+    "ev": "#BFE8D2", "disabled": "#C7DCF7", "reserved": "#F7D0DE",
 }
-CELL_COLORS = {WALL: "#2b2f36", LANE: "#e9ecef", GATE: "#ff6b6b", RAMP: "#ffa94d",
-               LIFT: "#4dabf7", EXIT: "#ff8787"}
-VEHICLE_COLORS = {"car": "#1c7ed6", "ev": "#2b8a3e", "suv": "#e8590c", "motorbike": "#862e9c"}
+CELL_COLORS = {WALL: "#1E293B", LANE: "#F1F5F9", GATE: "#E5484D", RAMP: "#F59E0B",
+               LIFT: "#3B82F6", EXIT: "#7C3AED"}
+VEHICLE_COLORS = {"car": "#2563EB", "ev": "#059669", "suv": "#EA580C", "motorbike": "#9333EA"}
+PARKED_COLOR = "#64748B"
+
+# Shared look for every chart in the dashboard and the experiments.
+INK, MUTED, GRID, ACCENT = "#0F172A", "#64748B", "#EEF2F6", "#0F766E"
+SERIES = ["#0F766E", "#2563EB", "#EA580C", "#9333EA", "#DB2777", "#CA8A04", "#0891B2", "#64748B"]
+
+
+def use_chart_style():
+    """Matplotlib defaults that match the dashboard theme."""
+    import matplotlib as mpl
+    from cycler import cycler
+
+    mpl.rcParams.update({
+        "font.size": 10, "font.family": ["Helvetica Neue", "Helvetica", "Arial", "DejaVu Sans"],
+        "text.color": INK, "axes.labelcolor": MUTED, "axes.edgecolor": "#CBD5E1",
+        "axes.titlesize": 11.5, "axes.titleweight": "bold", "axes.titlelocation": "left",
+        "axes.titlepad": 10, "axes.labelsize": 9.5, "axes.spines.top": False, "axes.spines.right": False,
+        "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.9, "axes.axisbelow": True,
+        "xtick.color": MUTED, "ytick.color": MUTED, "xtick.labelsize": 9, "ytick.labelsize": 9,
+        "legend.frameon": False, "legend.fontsize": 9, "figure.facecolor": "white",
+        "axes.facecolor": "white", "savefig.facecolor": "white", "axes.prop_cycle": cycler(color=SERIES),
+    })
 
 
 def plot_lot(lot, occupied=(), routes=(), ax=None, title=None):
     """Draw every floor side by side. ``routes``: iterable of (path, color)."""
+    import matplotlib.patheffects as pe
     import matplotlib.pyplot as plt
-    from matplotlib.patches import Rectangle
+    from matplotlib.patches import FancyBboxPatch, Rectangle
 
     occupied = set(occupied)
     gap = 2
     W = lot.width
     if ax is None:
         _, ax = plt.subplots(figsize=(4 + 3.2 * lot.floors * W / 10, 1.2 + lot.height * 0.42))
+    ax.grid(False)
+
+    def box(x, y, w, h, color, r=0.12, z=1):
+        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle=f"round,pad=0,rounding_size={r}",
+                                    fc=color, ec="none", zorder=z))
+
     for f in range(lot.floors):
         ox = f * (W + gap)
+        ax.add_patch(Rectangle((ox, -lot.height + 1), W, lot.height, fc=CELL_COLORS[WALL], ec="none", zorder=0))
         for r in range(lot.height):
             for c in range(W):
                 ch = lot.grids[f][r][c]
                 if ch == SLOT:
                     s = lot.slot_at((f, r, c))
-                    col = SLOT_COLORS[s.stype]
-                    ax.add_patch(Rectangle((ox + c, -r), 1, 1, fc=col, ec="white", lw=0.8))
+                    ax.add_patch(Rectangle((ox + c, -r), 1, 1, fc=CELL_COLORS[LANE], ec="none", zorder=0.5))
+                    box(ox + c + 0.07, -r + 0.07, 0.86, 0.86, SLOT_COLORS[s.stype])
                     if s.idx in occupied:
-                        ax.add_patch(Rectangle((ox + c + 0.2, -r + 0.2), 0.6, 0.6, fc="#212529", ec="none"))
+                        box(ox + c + 0.24, -r + 0.18, 0.52, 0.64, PARKED_COLOR, r=0.1, z=2)
+                elif ch == WALL:
+                    continue
                 else:
-                    ax.add_patch(Rectangle((ox + c, -r), 1, 1, fc=CELL_COLORS[ch], ec="none"))
+                    ax.add_patch(Rectangle((ox + c, -r), 1, 1, fc=CELL_COLORS[ch], ec="none", zorder=0.5))
                     if ch in (GATE, RAMP, LIFT, EXIT):
                         ax.text(ox + c + 0.5, -r + 0.5, ch, ha="center", va="center",
-                                fontsize=7, color="white", weight="bold")
-        ax.text(ox + W / 2, 1.3, f"Floor {f + 1}", ha="center", fontsize=10, weight="bold")
+                                fontsize=7, color="white", weight="bold", zorder=3)
+        ax.text(ox, 1.35, f"Floor {f + 1}", ha="left", fontsize=10, weight="bold", color=INK)
     for path, color in routes:
         seg = []
         for p in path + [None]:
             if p is None or (seg and p[0] != seg[-1][0]):
                 if len(seg) > 1:
                     ox = seg[0][0] * (W + gap)
-                    ax.plot([ox + q[2] + 0.5 for q in seg], [-q[1] + 0.5 for q in seg],
-                            color=color, lw=2.2, alpha=0.9)
+                    ax.plot([ox + q[2] + 0.5 for q in seg], [-q[1] + 0.5 for q in seg], color=color, lw=2.4,
+                            solid_capstyle="round", zorder=4,
+                            path_effects=[pe.Stroke(linewidth=4.4, foreground="white"), pe.Normal()])
                 seg = []
             if p is not None:
                 seg.append(p)
         end = path[-1]
-        ax.plot(end[0] * (W + gap) + end[2] + 0.5, -end[1] + 0.5, "o", color=color, ms=7, mec="white")
-    handles = [Rectangle((0, 0), 1, 1, fc=c) for c in SLOT_COLORS.values()]
-    ax.legend(handles, list(SLOT_COLORS), loc="upper center", bbox_to_anchor=(0.5, -0.02),
-              ncol=6, fontsize=8, frameon=False)
+        ax.plot(end[0] * (W + gap) + end[2] + 0.5, -end[1] + 0.5, "o", color=color, ms=7, mec="white",
+                mew=1.6, zorder=5)
+    handles = [Rectangle((0, 0), 1, 1, fc=c) for c in SLOT_COLORS.values()] + [Rectangle((0, 0), 1, 1, fc=PARKED_COLOR)]
+    labels = [{"ev": "EV"}.get(t, t.capitalize()) for t in SLOT_COLORS] + ["Occupied"]
+    ax.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, -0.01), ncol=7, fontsize=8.5,
+              frameon=False, handlelength=1.1, handleheight=1.1, columnspacing=1.4, labelcolor=MUTED)
     ax.set_xlim(-0.5, lot.floors * (W + gap) - gap + 0.5)
     ax.set_ylim(-lot.height + 0.5, 2.2)
     ax.set_aspect("equal")
     ax.axis("off")
     if title:
-        ax.set_title(title)
+        ax.set_title(title, loc="left", fontsize=11, color=INK, weight="bold")
     return ax
 
 
@@ -96,23 +131,28 @@ _REPLAY_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>__TITLE__</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
- body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;margin:0;background:#f6f7f9;color:#1f2328}
- header{padding:14px 20px;background:#1f2328;color:#fff}
- header h1{font-size:18px;margin:0}
- header p{margin:4px 0 0;font-size:13px;color:#c9d1d9}
- main{display:flex;gap:16px;padding:16px;flex-wrap:wrap}
- #wrap{background:#fff;border-radius:10px;padding:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+ *{box-sizing:border-box}
+ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;margin:0;background:#F4F6FA;color:#0F172A;-webkit-font-smoothing:antialiased}
+ header{padding:14px 18px;background:#fff;border-bottom:1px solid #E2E8F0}
+ header h1{font-size:16px;margin:0;font-weight:700;letter-spacing:-.01em}
+ header p{margin:3px 0 0;font-size:13px;color:#64748B}
+ main{display:flex;gap:14px;padding:14px;flex-wrap:wrap;align-items:flex-start}
+ body.embed{background:transparent} body.embed header{display:none} body.embed main{padding:2px 2px 10px}
+ #wrap,.card{background:#fff;border:1px solid #E2E8F0;border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+ #wrap{padding:12px}
  aside{min-width:260px;flex:1;max-width:360px}
- .card{background:#fff;border-radius:10px;padding:12px 14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
- .stat{display:flex;justify-content:space-between;font-size:14px;padding:3px 0}
- .stat b{font-variant-numeric:tabular-nums}
- .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
- button{border:0;background:#1c7ed6;color:#fff;padding:7px 14px;border-radius:6px;font-size:14px;cursor:pointer}
- input[type=range]{width:100%}
- #log{font-size:12px;height:220px;overflow:auto;font-family:ui-monospace,monospace;line-height:1.5}
- .legend span{display:inline-flex;align-items:center;margin:2px 8px 2px 0;font-size:12px}
- .legend i{width:12px;height:12px;border-radius:2px;margin-right:4px;display:inline-block}
- .bad{color:#c92a2a}
+ .card{padding:12px 14px;margin-bottom:12px}
+ .card>b{display:block;font-size:11px!important;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#64748B;margin-bottom:6px}
+ .stat{display:flex;justify-content:space-between;font-size:13.5px;padding:4px 0;border-bottom:1px solid #F1F5F9;color:#475569}
+ .stat b{font-variant-numeric:tabular-nums;color:#0F172A}
+ .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+ button{border:1px solid #0F766E;background:#0F766E;color:#fff;padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
+ select{border:1px solid #CBD5E1;border-radius:8px;padding:4px 6px;font-size:13px;background:#fff}
+ input[type=range]{width:100%;accent-color:#0F766E}
+ #log{font-size:12px;height:220px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.6;color:#334155}
+ .legend span{display:inline-flex;align-items:center;margin:6px 12px 0 0;font-size:12px;color:#475569;text-transform:capitalize}
+ .legend i{width:12px;height:12px;border-radius:3px;margin-right:5px;display:inline-block}
+ .bad{color:#E5484D}
 </style></head><body>
 <header><h1>__TITLE__</h1><p>Each car is assigned a slot at the gate; its A* route is drawn as it drives in.</p></header>
 <main>
@@ -135,6 +175,7 @@ _REPLAY_TEMPLATE = r"""<!DOCTYPE html>
 </main>
 <script>
 const D = __DATA__;
+if (window.self !== window.top) document.body.classList.add('embed');   // inside the dashboard
 const L = D.lot, CS = 22, GAP = 2;
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
 cv.width = (L.floors * (L.width + GAP) - GAP) * CS; cv.height = (L.height + 1) * CS;
@@ -142,8 +183,9 @@ const cell = (f, r, c) => L.grids[f * L.height + r][c];
 const slotAt = {}; L.slots.forEach(s => slotAt[s.pos.join(',')] = s);
 const byMinute = {}; D.trace.forEach(e => (byMinute[e.t] = byMinute[e.t] || []).push(e));
 const fmt = m => { const h = D.startHour + Math.floor(m / 60), mm = Math.floor(m % 60); return String(h).padStart(2,'0') + ':' + String(mm).padStart(2,'0'); };
-document.getElementById('legend').innerHTML = Object.entries(D.colors.slot).map(([k,v]) => `<span><i style="background:${v}"></i>${k}</span>`).join('')
-  + Object.entries(D.colors.vehicle).map(([k,v]) => `<span><i style="background:${v};border-radius:50%"></i>${k}</span>`).join('');
+const NAME = k => ({ev: 'EV', suv: 'SUV'}[k] || k);
+document.getElementById('legend').innerHTML = Object.entries(D.colors.slot).map(([k,v]) => `<span><i style="background:${v}"></i>${NAME(k)}</span>`).join('')
+  + Object.entries(D.colors.vehicle).map(([k,v]) => `<span><i style="background:${v};border-radius:50%"></i>${NAME(k)}</span>`).join('');
 const M = D.metrics;
 document.getElementById('totals').innerHTML = [
   ['Allocator', M.allocator], ['Arrivals', M.arrivals], ['Avg drive (cells)', M.avg_drive.toFixed(1)],
@@ -169,11 +211,12 @@ function draw(frac) {
   ctx.clearRect(0, 0, cv.width, cv.height);
   for (let f = 0; f < L.floors; f++) {
     const ox = f * (L.width + GAP) * CS;
-    ctx.fillStyle = '#1f2328'; ctx.font = 'bold 12px system-ui'; ctx.fillText('Floor ' + (f + 1), ox + 4, 14);
+    ctx.fillStyle = '#0F172A'; ctx.font = '600 12px -apple-system, Segoe UI, sans-serif'; ctx.fillText('Floor ' + (f + 1), ox + 2, 14);
     for (let r = 0; r < L.height; r++) for (let c = 0; c < L.width; c++) {
       const ch = cell(f, r, c), x = ox + c * CS, y = (r + 1) * CS;
       if (ch === 'S') { const s = slotAt[[f, r, c].join(',')];
-        ctx.fillStyle = D.colors.slot[s.type]; ctx.fillRect(x + 1, y + 1, CS - 2, CS - 2);
+        ctx.fillStyle = D.colors.cell['.']; ctx.fillRect(x, y, CS, CS);
+        ctx.fillStyle = D.colors.slot[s.type]; ctx.beginPath(); ctx.roundRect(x + 1.5, y + 1.5, CS - 3, CS - 3, 3); ctx.fill();
         if (state.occ[s.idx]) { ctx.fillStyle = D.colors.vehicle[state.occ[s.idx]];
           ctx.beginPath(); ctx.roundRect(x + 5, y + 4, CS - 10, CS - 8, 3); ctx.fill(); }
       } else { ctx.fillStyle = D.colors.cell[ch]; ctx.fillRect(x, y, CS, CS);
@@ -232,43 +275,49 @@ _PARK_TEMPLATE = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
  *{box-sizing:border-box}
- body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;margin:0;background:#f6f7f9;color:#1f2328}
- main{display:flex;gap:14px;padding:10px;flex-wrap:wrap;align-items:flex-start}
- #stage{flex:1 1 100%;background:#fff;border-radius:10px;padding:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;margin:0;background:transparent;color:#0F172A;-webkit-font-smoothing:antialiased}
+ main{display:flex;gap:12px;padding:2px 2px 10px;flex-wrap:wrap;align-items:flex-start}
+ .card,#stage{background:#fff;border:1px solid #E2E8F0;border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+ #stage{flex:1 1 100%;padding:14px 16px 12px}
  #cv{width:100%;height:auto;display:block}
- #caption{font-size:17px;font-weight:600;min-height:48px;padding:8px 4px 2px;line-height:1.35}
- #caption small{display:block;font-weight:400;font-size:13px;color:#57606a}
- aside{flex:1 1 100%;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start}
- aside .card{flex:1 1 220px;margin-bottom:0}
- aside .card.wide{flex:2 1 320px}
- .card{background:#fff;border-radius:10px;padding:10px 12px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
- .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
- button{border:0;background:#1c7ed6;color:#fff;padding:6px 12px;border-radius:6px;font-size:13px;cursor:pointer}
- button.ghost{background:#e7f0fb;color:#1c7ed6}
+ #caption{font-size:16px;font-weight:600;min-height:50px;padding:12px 2px 4px;line-height:1.4;letter-spacing:-.005em}
+ #caption .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+   color:#0F766E;background:#E6F4F1;border-radius:999px;padding:2px 9px;margin-right:8px;vertical-align:2px}
+ #caption small{display:block;font-weight:400;font-size:13px;color:#64748B;margin-top:3px}
+ aside{flex:1 1 100%;display:flex;gap:12px;flex-wrap:wrap;align-items:stretch}
+ aside .card{flex:1 1 170px;padding:12px 14px}
+ aside .card.wide{flex:2 1 300px}
+ .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:#475569}
+ button{border:1px solid #0F766E;background:#0F766E;color:#fff;padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
+ button.ghost{background:#fff;color:#0F766E;border-color:#CBD5E1}
+ select{border:1px solid #CBD5E1;border-radius:8px;padding:5px 6px;font-size:13px;background:#fff;color:#0F172A}
  ol{margin:0;padding-left:0;list-style:none}
- ol li{display:flex;gap:8px;align-items:flex-start;padding:5px 4px;border-radius:6px;font-size:13px;color:#8c959f;cursor:pointer}
- ol li b{display:inline-flex;width:20px;height:20px;border-radius:50%;background:#eaeef2;color:#57606a;
+ ol li{display:flex;gap:9px;align-items:center;padding:6px 6px;border-radius:8px;font-size:13px;color:#94A3B8;cursor:pointer}
+ ol li b{display:inline-flex;width:20px;height:20px;border-radius:50%;background:#F1F5F9;color:#64748B;
         align-items:center;justify-content:center;font-size:11px;flex:none}
- ol li.done{color:#1f2328} ol li.done b{background:#2f9e44;color:#fff}
- ol li.now{background:#fff4e6;color:#1f2328} ol li.now b{background:#f08c00;color:#fff}
+ ol li.done{color:#0F172A} ol li.done b{background:#0F766E;color:#fff}
+ ol li.now{background:#E6F4F1;color:#0F172A;font-weight:600} ol li.now b{background:#F59E0B;color:#fff}
  table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
- th,td{text-align:right;padding:3px 4px;border-bottom:1px solid #eaeef2} th:first-child,td:first-child{text-align:left}
- tr.best td{background:#fff3bf;font-weight:700}
- .legend span{display:inline-flex;align-items:center;margin:2px 10px 2px 0;font-size:12px}
- .legend i{width:12px;height:12px;border-radius:2px;margin-right:4px;display:inline-block}
- .h{font-size:13px;font-weight:700;margin-bottom:6px}
- .muted{color:#57606a;font-size:12px}
+ th{font-weight:600;color:#64748B;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+ th,td{text-align:right;padding:5px 5px;border-bottom:1px solid #F1F5F9} th:first-child,td:first-child{text-align:left}
+ tr.best td{background:#FEF3C7;font-weight:700}
+ .legend{display:flex;flex-wrap:wrap;gap:4px 14px;padding-top:2px}
+ .legend span{display:inline-flex;align-items:center;font-size:12px;color:#475569}
+ .legend i{width:12px;height:12px;border-radius:3px;margin-right:6px;display:inline-block}
+ .h{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#64748B;margin-bottom:8px}
+ .muted{color:#64748B;font-size:12px}
 </style></head><body>
 <main>
  <div id="stage">
   <canvas id="cv"></canvas>
   <div id="caption"></div>
   <div class="legend">
-   <span><i style="background:#868e96"></i>already taken</span>
-   <span><i style="background:#fff;border:2px solid #e03131"></i>not allowed</span>
-   <span><i style="background:#fff;border:2px solid #2f9e44"></i>legal choice</span>
-   <span><i style="background:#ffd43b"></i>chosen slot</span>
-   <span><i style="background:#e03131;height:3px"></i>A* route</span>
+   <span><i style="background:#64748B"></i>Already taken</span>
+   <span><i style="background:#fff;border:2px solid #E5484D"></i>Not allowed</span>
+   <span><i style="background:#fff;border:2px solid #16A34A"></i>Legal choice</span>
+   <span><i style="background:#F59E0B"></i>Chosen slot</span>
+   <span><i style="background:#0F766E;height:3px"></i>A* route</span>
+   <span><i style="background:#2563EB;border-radius:50%"></i>Driver walking</span>
   </div>
  </div>
  <aside>
@@ -393,32 +442,33 @@ function draw(t) {
   const ph = phaseAt(t);
   const kRules = local(t, 'rules'), kScore = local(t, 'score');
   for (let f = 0; f < L.floors; f++) {
-    ctx.fillStyle = '#1f2328'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#0F172A'; ctx.font = '600 13px -apple-system, Segoe UI, sans-serif'; ctx.textAlign = 'left';
     ctx.fillText('Floor ' + (f + 1), X(f, 0) - CS / 2, TOP - 9);
     for (let r = 0; r < L.height; r++) for (let c = 0; c < L.width; c++) {
       const ch = cell(f, r, c), x = X(f, c) - CS / 2, y = Y(r) - CS / 2;
       if (ch !== 'S') {
         ctx.fillStyle = D.colors.cell[ch]; ctx.fillRect(x, y, CS, CS);
-        if ('GRLE'.includes(ch)) { ctx.fillStyle = '#fff'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(ch, x + CS / 2, y + CS / 2 + 4); }
+        if ('GRLE'.includes(ch)) { ctx.fillStyle = '#fff'; ctx.font = '700 12px -apple-system, Segoe UI, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(ch, x + CS / 2, y + CS / 2 + 4); }
         continue;
       }
       const s = slotAt[[f, r, c].join(',')];
-      ctx.fillStyle = D.colors.slot[s.type]; ctx.fillRect(x + 1, y + 1, CS - 2, CS - 2);
+      ctx.fillStyle = D.colors.cell['.']; ctx.fillRect(x, y, CS, CS);
+      ctx.fillStyle = D.colors.slot[s.type]; rr(x + 2, y + 2, CS - 4, CS - 4, 4); ctx.fill();
       if (occupied.has(s.idx)) {             // a parked car
-        ctx.fillStyle = '#868e96'; rr(x + 6, y + 4, CS - 12, CS - 8, 4); ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillRect(x + 9, y + 7, CS - 18, 4);
+        ctx.fillStyle = '#64748B'; rr(x + 7, y + 4, CS - 14, CS - 8, 4); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.fillRect(x + 10, y + 7, CS - 20, 4);
       } else if (illegal.has(s.idx) && kRules > 0) {
         const a = Math.min(1, kRules * 2.2);
         ctx.fillStyle = `rgba(255,255,255,${0.62 * a})`; ctx.fillRect(x + 1, y + 1, CS - 2, CS - 2);
-        ctx.strokeStyle = `rgba(224,49,49,${a})`; ctx.lineWidth = 2.2; ctx.beginPath();
+        ctx.strokeStyle = `rgba(229,72,77,${a})`; ctx.lineWidth = 2.2; ctx.beginPath();
         ctx.moveTo(x + 8, y + 8); ctx.lineTo(x + CS - 8, y + CS - 8); ctx.moveTo(x + CS - 8, y + 8); ctx.lineTo(x + 8, y + CS - 8); ctx.stroke();
       } else if (legal.has(s.idx) && kRules > 0) {
         const a = Math.min(1, kRules * 2.2);
-        ctx.strokeStyle = `rgba(47,158,68,${a})`; ctx.lineWidth = 3; ctx.strokeRect(x + 2.5, y + 2.5, CS - 5, CS - 5);
+        ctx.strokeStyle = `rgba(22,163,74,${a})`; ctx.lineWidth = 2.5; ctx.strokeRect(x + 2.5, y + 2.5, CS - 5, CS - 5);
         const rank = S.candidates.findIndex(q => q.idx === s.idx);
         if (reached(t, 'score') && kScore * nLegal * 1.6 > rank) {
           ctx.fillStyle = 'rgba(255,255,255,.9)'; rr(x + 3, y + CS / 2 - 8, CS - 6, 16, 3); ctx.fill();
-          ctx.fillStyle = '#1f2328'; ctx.font = 'bold 11px system-ui'; ctx.textAlign = 'center';
+          ctx.fillStyle = '#0F172A'; ctx.font = '700 11px -apple-system, Segoe UI, sans-serif'; ctx.textAlign = 'center';
           ctx.fillText(fmt(legal.get(s.idx).cost), x + CS / 2, y + CS / 2 + 4);
         }
       }
@@ -428,15 +478,15 @@ function draw(t) {
   if (chosen && (reached(t, 'score') && kScore > 0.62 || reached(t, 'plan'))) {
     const x = X(chosen.pos[0], chosen.pos[2]), y = Y(chosen.pos[1]);
     const pulse = 1 + 0.12 * Math.sin(t * 6);
-    ctx.save(); ctx.strokeStyle = '#f59f00'; ctx.lineWidth = 3.5;
+    ctx.save(); ctx.strokeStyle = '#F59E0B'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(x, y, CS * 0.72 * pulse, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,212,59,.55)'; ctx.fillRect(x - CS / 2 + 1, y - CS / 2 + 1, CS - 2, CS - 2); ctx.restore();
+    ctx.fillStyle = 'rgba(245,158,11,.4)'; ctx.fillRect(x - CS / 2 + 1, y - CS / 2 + 1, CS - 2, CS - 2); ctx.restore();
   }
   // the A* route
   if (route.length && reached(t, 'plan')) {
     const total = routeT[routeT.length - 1];
     const drawn = total * ease(local(t, 'plan'));
-    strokePath(route, routeT, drawn, 'rgba(224,49,49,.85)', 4, [7, 5]);
+    strokePath(route, routeT, drawn, 'rgba(15,118,110,.92)', 4, [8, 5]);
   }
   // the car
   const color = D.colors.vehicle[V.vtype];
@@ -454,14 +504,14 @@ function draw(t) {
     const end = route[route.length - 1], prev = route[route.length - 2] || end;
     drawCar(X(end[0], end[2]), Y(end[1]), Math.atan2(end[1] - prev[1], end[2] - prev[2]), color, 1, 1.05);
     const d = walkT[walkT.length - 1] * Math.min(1, (t - PH.find(p => p.key === 'walk').t0) / walkDur);
-    strokePath(walk, walkT, d, 'rgba(28,126,214,.9)', 2.5, [2, 5]);
+    strokePath(walk, walkT, d, 'rgba(37,99,235,.9)', 2.5, [2, 5]);
     const w = pointOn(walk, walkT, d);
-    ctx.save(); ctx.globalAlpha = w.alpha; ctx.fillStyle = '#1c7ed6'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+    ctx.save(); ctx.globalAlpha = w.alpha; ctx.fillStyle = '#2563EB'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(w.x, w.y, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
   }
   // captions and step list
   const [a, b] = ph.cap();
-  document.getElementById('caption').innerHTML = `<span style="color:#f08c00">Step ${PH.indexOf(ph) + 1}.</span> ${a}<small>${b}</small>`;
+  document.getElementById('caption').innerHTML = `<span class="tag">Step ${PH.indexOf(ph) + 1} of ${PH.length}</span>${a}<small>${b}</small>`;
   document.querySelectorAll('#steps li').forEach((li, i) => {
     li.className = PH[i] === ph && t < TOTAL ? 'now' : (t >= PH[i].t0 + PH[i].dur || (PH[i] === ph && t >= TOTAL) || PH.indexOf(ph) > i) ? 'done' : '';
   });
